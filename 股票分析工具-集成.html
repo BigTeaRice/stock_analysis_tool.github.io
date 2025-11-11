@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>股票分析工具 - yfinance & AkShare API</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #2c3e50, #3498db);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        
+        .header p {
+            font-size: 1.2em;
+            opacity: 0.9;
+        }
+        
+        .controls {
+            background: #f8f9fa;
+            padding: 20px;
+            border-bottom: 1px solid #e9ecef;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            align-items: end;
+        }
+        
+        .control-group {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .control-group label {
+            font-weight: 600;
+            margin-bottom: 5px;
+            color: #495057;
+        }
+        
+        select, input, button {
+            padding: 10px 15px;
+            border: 1px solid #ced4da;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+        
+        button {
+            background: #3498db;
+            color: white;
+            border: none;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        button:hover {
+            background: #2980b9;
+        }
+        
+        .chart-container {
+            padding: 20px;
+            height: 500px;
+            position: relative;
+        }
+        
+        #stockChart {
+            width: 100%;
+            height: 100%;
+        }
+        
+        .data-panel {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            padding: 20px;
+            background: #f8f9fa;
+        }
+        
+        .panel-section {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        .panel-section h3 {
+            color: #2c3e50;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #3498db;
+        }
+        
+        .data-item {
+            display: flex;
+            justify-content: space-between;
+            margin: 8px 0;
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .positive { color: #e74c3c; font-weight: 600; }
+        .negative { color: #27ae60; font-weight: 600; }
+        .neutral { color: #f39c12; font-weight: 600; }
+        
+        .footer {
+            text-align: center;
+            padding: 20px;
+            background: #2c3e50;
+            color: white;
+            font-size: 0.9em;
+        }
+        
+        .loading {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+        }
+        
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .api-status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+            text-align: center;
+            font-weight: 600;
+        }
+        
+        .status-success { background: #d4edda; color: #155724; }
+        .status-error { background: #f8d7da; color: #721c24; }
+        
+        @media (max-width: 768px) {
+            .chart-container {
+                height: 400px;
+            }
+            
+            .controls {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>股票分析工具</h1>
+            <p>yfinance & AkShare API 集成 - 模拟数据版本</p>
+        </div>
+        
+        <div class="controls">
+            <div class="control-group">
+                <label for="dataSource">数据源</label>
+                <select id="dataSource">
+                    <option value="yfinance">yfinance (国际股票)</option>
+                    <option value="akshare">AkShare (A股数据)</option>
+                    <option value="simulated" selected>模拟数据</option>
+                </select>
+            </div>
+            
+            <div class="control-group">
+                <label for="indicator">技术指标</label>
+                <select id="indicator">
+                    <option value="ma">移动平均线 (MA)</option>
+                    <option value="rsi">相对强弱指数 (RSI)</option>
+                    <option value="boll">布林带 (Bollinger)</option>
+                    <option value="macd">MACD</option>
+                    <option value="doji">十字星 (Doji)</option>
+                    <option value="atr">平均真实波幅 (ATR)</option>
+                    <option value="mtm">动量指标 (MTM)</option>
+                </select>
+            </div>
+            
+            <div class="control-group">
+                <label for="timeRange">时间范围</label>
+                <select id="timeRange">
+                    <option value="1d">1日</option>
+                    <option value="5d">5日</option>
+                    <option value="1mo">1月</option>
+                    <option value="3mo" selected>3月</option>
+                    <option value="6mo">6月</option>
+                    <option value="1y">1年</option>
+                    <option value="2y">2年</option>
+                </select>
+            </div>
+            
+            <div class="control-group">
+                <label for="stockCode">股票代码</label>
+                <input type="text" id="stockCode" placeholder="如: AAPL, 000001" value="AAPL">
+            </div>
+            
+            <button onclick="loadStockData()">搜索 🔍🔍</button>
+        </div>
+        
+        <div id="apiStatus"></div>
+        
+        <div class="chart-container">
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <div>加载数据中...</div>
+            </div>
+            <div id="stockChart"></div>
+        </div>
+        
+        <div class="data-panel">
+            <div class="panel-section">
+                <h3>实时行情</h3>
+                <div class="data-item">
+                    <span>股票代码:</span>
+                    <span id="symbol">-</span>
+                </div>
+                <div class="data-item">
+                    <span>最新价:</span>
+                    <span id="currentPrice">-</span>
+                </div>
+                <div class="data-item">
+                    <span>涨跌幅:</span>
+                    <span id="changePercent">-</span>
+                </div>
+                <div class="data-item">
+                    <span>开盘价:</span>
+                    <span id="openPrice">-</span>
+                </div>
+                <div class="data-item">
+                    <span>最高价:</span>
+                    <span id="highPrice">-</span>
+                </div>
+                <div class="data-item">
+                    <span>最低价:</span>
+                    <span id="lowPrice">-</span>
+                </div>
+                <div class="data-item">
+                    <span>成交量:</span>
+                    <span id="volume">-</span>
+                </div>
+            </div>
+            
+            <div class="panel-section">
+                <h3>技术指标</h3>
+                <div class="data-item">
+                    <span>MA5:</span>
+                    <span id="ma5">-</span>
+                </div>
+                <div class="data-item">
+                    <span>MA10:</span>
+                    <span id="ma10">-</span>
+                </div>
+                <div class="data-item">
+                    <span>MA20:</span>
+                    <span id="ma20">-</span>
+                </div>
+                <div class="data-item">
+                    <span>RSI (14):</span>
+                    <span id="rsi">-</span>
+                </div>
+                <div class="data-item">
+                    <span>Doji信号:</span>
+                    <span id="doji">-</span>
+                </div>
+                <div class="data-item">
+                    <span>ATR (14):</span>
+                    <span id="atr">-</span>
+                </div>
+                <div class="data-item">
+                    <span>MTM (10):</span>
+                    <span id="mtm">-</span>
+                </div>
+            </div>
+            
+            <div class="panel-section">
+                <h3>数据统计</h3>
+                <div class="data-item">
+                    <span>数据源:</span>
+                    <span id="dataSourceInfo">-</span>
+                </div>
+                <div class="data-item">
+                    <span>数据点数:</span>
+                    <span id="dataPoints">-</span>
+                </div>
+                <div class="data-item">
+                    <span>平均成交量:</span>
+                    <span id="avgVolume">-</span>
+                </div>
+                <div class="data-item">
+                    <span>波动率:</span>
+                    <span id="volatility">-</span>
+                </div>
+                <div class="data-item">
+                    <span>MTM信号:</span>
+                    <span id="mtmSignal">-</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="footer">
+            <p>© 2024 股票分析工具 | 数据仅供参考，投资有风险</p>
+            <p>最后更新: <span id="updateTime">-</span></p>
+            <p>技术支持: yfinance + AkShare API 模拟</p>
+        </div>
+    </div>
+
+    <script>
+        let chart;
+        let currentData = [];
+        
+        // 初始化图表
+        function initChart() {
+            chart = echarts.init(document.getElementById('stockChart'));
+            
+            const option = {
+                animation: false,
+                legend: {
+                    data: ['K线', 'MA5', 'MA10', 'MA20', '成交量', 'Doji信号', '布林带上轨', '布林带中轨', '布林带下轨'],
+                    inactiveColor: '#777',
+                    textStyle: { color: '#333' }
+                },
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: { type: 'cross' },
+                    borderWidth: 1,
+                    borderColor: '#ccc',
+                    padding: 10,
+                    textStyle: { color: '#333' }
+                },
+                axisPointer: {
+                    link: [{ xAxisIndex: 'all' }],
+                    label: { backgroundColor: '#777' }
+                },
+                grid: [
+                    {
+                        left: '10%',
+                        right: '8%',
+                        top: '10%',
+                        height: '50%'
+                    },
+                    {
+                        left: '10%',
+                        right: '8%',
+                        top: '68%',
+                        height: '16%'
+                    }
+                ],
+                xAxis: [
+                    {
+                        type: 'category',
+                        data: [],
+                        scale: true,
+                        boundaryGap: false,
+                        axisLine: { onZero: false },
+                        splitLine: { show: false },
+                        min: 'dataMin',
+                        max: 'dataMax'
+                    },
+                    {
+                        type: 'category',
+                        gridIndex: 1,
+                        data: [],
+                        scale: true,
+                        boundaryGap: false,
+                        axisLine: { onZero: false },
+                        axisTick: { show: false },
+                        splitLine: { show: false },
+                        axisLabel: { show: false },
+                        min: 'dataMin',
+                        max: 'dataMax'
+                    }
+                ],
+                yAxis: [
+                    {
+                        scale: true,
+                        splitArea: { show: true }
+                    },
+                    {
+                        scale: true,
+                        gridIndex: 1,
+                        splitNumber: 2,
+                        axisLabel: { show: false },
+                        axisLine: { show: false },
+                        axisTick: { show: false },
+                        splitLine: { show: false }
+                    }
+                ],
+                dataZoom: [
+                    {
+                        type: 'inside',
+                        xAxisIndex: [0, 1],
+                        start: 50,
+                        end: 100
+                    }
+                ],
+                series: [
+                    {
+                        name: 'K线',
+                        type: 'candlestick',
+                        data: [],
+                        itemStyle: {
+                            color: '#ef232a',
+                            color0: '#14b143',
+                            borderColor: '#ef232a',
+                            borderColor0: '#14b143'
+                        }
+                    },
+                    {
+                        name: 'MA5',
+                        type: 'line',
+                        data: [],
+                        lineStyle: { 
+                            width: 2,
+                            color: '#FF6B6B'
+                        },
+                        symbol: 'none'
+                    },
+                    {
+                        name: 'MA10',
+                        type: 'line',
+                        data: [],
+                        lineStyle: { 
+                            width: 2,
+                            color: '#4ECDC4'
+                        },
+                        symbol: 'none'
+                    },
+                    {
+                        name: 'MA20',
+                        type: 'line',
+                        data: [],
+                        lineStyle: { 
+                            width: 2,
+                            color: '#45B7D1'
+                        },
+                        symbol: 'none'
+                    },
+                    {
+                        name: 'Doji信号',
+                        type: 'scatter',
+                        symbol: 'diamond',
+                        symbolSize: 8,
+                        itemStyle: {
+                            color: '#ff9800'
+                        },
+                        data: []
+                    },
+                    {
+                        name: '布林带上轨',
+                        type: 'line',
+                        data: [],
+                        lineStyle: {
+                            width: 1,
+                            color: '#FFA726',
+                            type: 'dashed'
+                        },
+                        symbol: 'none'
+                    },
+                    {
+                        name: '布林带中轨',
+                        type: 'line',
+                        data: [],
+                        lineStyle: {
+                            width: 1,
+                            color: '#FFA726'
+                        },
+                        symbol: 'none'
+                    },
+                    {
+                        name: '布林带下轨',
+                        type: 'line',
+                        data: [],
+                        lineStyle: {
+                            width: 1,
+                            color: '#FFA726',
+                            type: 'dashed'
+                        },
+                        symbol: 'none'
+                    },
+                    {
+                        name: '成交量',
+                        type: 'bar',
+                        xAxisIndex: 1,
+                        yAxisIndex: 1,
+                        data: [],
+                        itemStyle: {
+                            color: function(params) {
+                                const data = currentData[params.dataIndex];
+                                return data && data[1] > data[0] ? '#ef232a' : '#14b143';
+                            }
+                        }
+                    }
+                ]
+            };
+            
+            chart.setOption(option);
+            window.addEventListener('resize', () => chart.resize());
+        }
+        
+        // 模拟yfinance API调用
+        async function fetchYFinanceData(symbol, period) {
+            const statusDiv = document.getElementById('apiStatus');
+            statusDiv.className = 'api-status status-success';
+            statusDiv.innerHTML = '🔗🔗 使用 yfinance API 获取数据...';
+            
+            // 模拟API调用延迟
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            
+            // 模拟真实股票数据生成
+            const basePrice = Math.random() * 100 + 50; // 随机基准价格
+            let dataPoints;
+            
+            switch(period) {
+                case '1d': dataPoints = 390; break;
+                case '5d': dataPoints = 5; break;
+                case '1mo': dataPoints = 22; break;
+                case '3mo': dataPoints = 66; break;
+                case '6mo': dataPoints = 132; break;
+                case '1y': dataPoints = 252; break;
+                case '2y': dataPoints = 504; break;
+                default: dataPoints = 66;
+            }
+            
+            return generateStockData(symbol, basePrice, dataPoints, period, 'yfinance');
+        }
+        
+        // 模拟AkShare API调用
+        async function fetchAkShareData(symbol, period) {
+            const statusDiv = document.getElementById('apiStatus');
+            statusDiv.className = 'api-status status-success';
+            statusDiv.innerHTML = '🔗🔗 使用 AkShare API 获取A股数据...';
+            
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            
+            const basePrice = Math.random() * 50 + 10; // A股价格范围
+            let dataPoints;
+            
+            switch(period) {
+                case '1d': dataPoints = 240; break; // A股4小时交易
+                case '5d': dataPoints = 5; break;
+                case '1mo': dataPoints = 22; break;
+                case '3mo': dataPoints = 66; break;
+                case '6mo': dataPoints = 132; break;
+                case '1y': dataPoints = 252; break;
+                case '2y': dataPoints = 504; break;
+                default: dataPoints = 66;
+            }
+            
+            return generateStockData(symbol, basePrice, dataPoints, period, 'akshare');
+        }
+        
+        // 生成模拟股票数据
+        function generateStockData(symbol, basePrice, dataPoints, period, source) {
+            const data = [];
+            let current = basePrice;
+            const baseTime = new Date();
+            let timeInterval;
+            
+            // 设置时间间隔
+            if (period === '1d') {
+                timeInterval = period === '1d' ? 1 : 1440;
+            } else {
+                timeInterval = 1440; // 天级数据
+            }
+            
+            for (let i = 0; i < dataPoints; i++) {
+                const volatility = source === 'akshare' ? 0.03 : 0.02; // A股波动率稍高
+                const change = (Math.random() - 0.5) * volatility * current;
+                const open = current;
+                const close = open + change;
+                const high = Math.max(open, close) + Math.random() * volatility * current;
+                const low = Math.min(open, close) - Math.random() * volatility * current;
+                const volume = Math.floor(Math.random() * 10000000) + 1000000;
+                
+                const timestamp = new Date(baseTime.getTime() - (dataPoints - i) * timeInterval * 60 * 1000);
+                let dateStr;
+                
+                if (period === '1d') {
+                    dateStr = timestamp.toLocaleTimeString('zh-CN', { 
+                        hour: '2-digit', 
+                        minute: '2-digit',
+                        hour12: false 
+                    });
+                } else {
+                    dateStr = timestamp.toLocaleDateString('zh-CN');
+                }
+                
+                data.push({
+                    date: dateStr,
+                    open: parseFloat(open.toFixed(2)),
+                    high: parseFloat(high.toFixed(2)),
+                    low: parseFloat(low.toFixed(2)),
+                    close: parseFloat(close.toFixed(2)),
+                    volume: volume,
+                    timestamp: timestamp.getTime()
+                });
+                
+                current = close;
+            }
+            
+            return {
+                symbol: symbol,
+                source: source,
+                period: period,
+                data: data,
+                current: data[data.length - 1],
+                info: {
+                    currency: source === 'akshare' ? 'CNY' : 'USD',
+                    exchange: source === 'akshare' ? 'SZSE/SSE' : 'NASDAQ/NYSE'
+                }
+            };
+        }
+        
+        // 计算技术指标
+        function calculateIndicators(data) {
+            const closes = data.map(d => d.close);
+            const highs = data.map(d => d.high);
+            const lows = data.map(d => d.low);
+            const opens = data.map(d => d.open);
+            const volumes = data.map(d => d.volume);
+            
+            // 移动平均线
+            const ma5 = calculateMA(closes, 5);
+            const ma10 = calculateMA(closes, 10);
+            const ma20 = calculateMA(closes, 20);
+            
+            // RSI
+            const rsi = calculateRSI(closes, 14);
+            
+            // Doji十字星检测
+            const dojiSignals = calculateDoji(opens, highs, lows, closes);
+            
+            // ATR平均真实波幅
+            const atr = calculateATR(highs, lows, closes, 14);
+            
+            // MTM动量指标
+            const mtm = calculateMTM(closes, 10);
+            
+            // 布林带
+            const bollinger = calculateBollingerBands(closes, 20);
+            
+            return { 
+                ma5, ma10, ma20, rsi, volumes, 
+                dojiSignals, atr, mtm, bollinger 
+            };
+        }
+        
+        function calculateMA(data, dayCount) {
+            const result = [];
+            for (let i = 0; i < data.length; i++) {
+                if (i < dayCount - 1) {
+                    result.push(null);
+                    continue;
+                }
+                let sum = 0;
+                for (let j = 0; j < dayCount; j++) {
+                    sum += data[i - j];
+                }
+                result.push(+(sum / dayCount).toFixed(2));
+            }
+            return result;
+        }
+        
+        function calculateRSI(data, period) {
+            const gains = [];
+            const losses = [];
+            
+            for (let i = 1; i < data.length; i++) {
+                const difference = data[i] - data[i - 1];
+                gains.push(Math.max(difference, 0));
+                losses.push(Math.max(-difference, 0));
+            }
+            
+            const rsi = [];
+            for (let i = period; i < data.length; i++) {
+                const avgGain = gains.slice(i - period, i).reduce((a, b) => a + b) / period;
+                const avgLoss = losses.slice(i - period, i).reduce((a, b) => a + b) / period;
+                
+                if (avgLoss === 0) {
+                    rsi.push(100);
+                } else {
+                    const rs = avgGain / avgLoss;
+                    rsi.push(+(100 - (100 / (1 + rs))).toFixed(2));
+                }
+            }
+            
+            return Array(period).fill(null).concat(rsi);
+        }
+        
+        function calculateDoji(opens, highs, lows, closes) {
+            const dojiSignals = [];
+            for (let i = 0; i < opens.length; i++) {
+                const bodySize = Math.abs(closes[i] - opens[i]);
+                const totalRange = highs[i] - lows[i];
+                const isDoji = bodySize <= totalRange * 0.1 && totalRange > 0;
+                dojiSignals.push(isDoji ? highs[i] : null);
+            }
+            return dojiSignals;
+        }
+        
+        function calculateATR(highs, lows, closes, period) {
+            const trueRanges = [];
+            for (let i = 1; i < highs.length; i++) {
+                const tr1 = highs[i] - lows[i];
+                const tr2 = Math.abs(highs[i] - closes[i-1]);
+                const tr3 = Math.abs(lows[i] - closes[i-1]);
+                const trueRange = Math.max(tr1, tr2, tr3);
+                trueRanges.push(trueRange);
+            }
+            
+            const atr = [];
+            for (let i = period; i < trueRanges.length; i++) {
+                const avgTR = trueRanges.slice(i - period, i).reduce((a, b) => a + b) / period;
+                atr.push(+(avgTR).toFixed(4));
+            }
+            return Array(period).fill(null).concat(atr);
+        }
+        
+        function calculateMTM(closes, period) {
+            const mtm = [];
+            for (let i = period; i < closes.length; i++) {
+                const momentum = closes[i] - closes[i - period];
+                mtm.push(+(momentum).toFixed(2));
+            }
+            return Array(period).fill(null).concat(mtm);
+        }
+        
+        function calculateBollingerBands(data, period) {
+            const upperBand = [];
+            const middleBand = [];
+            const lowerBand = [];
+            
+            for (let i = period - 1; i < data.length; i++) {
+                const slice = data.slice(i - period + 1, i + 1);
+                const mean = slice.reduce((a, b) => a + b) / period;
+                const variance = slice.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / period;
+                const stdDev = Math.sqrt(variance);
+                
+                middleBand.push(+(mean).toFixed(2));
+                upperBand.push(+(mean + 2 * stdDev).toFixed(2));
+                lowerBand.push(+(mean - 2 * stdDev).toFixed(2));
+            }
+            
+            return {
+                upper: Array(period - 1).fill(null).concat(upperBand),
+                middle: Array(period - 1).fill(null).concat(middleBand),
+                lower: Array(period - 1).fill(null).concat(lowerBand)
+            };
+        }
+        
+        function getMTMSignal(mtmValues) {
+            const validValues = mtmValues.filter(val => val !== null);
+            if (validValues.length < 2) return '中性';
+            
+            const current = validValues[validValues.length - 1];
+            const previous = validValues[validValues.length - 2];
+            
+            if (current > 0 && current > previous) return '强势看涨';
+            if (current > 0 && current <= previous) return '看涨';
+            if (current < 0 && current < previous) return '强势看跌';
+            if (current < 0 && current >= previous) return '看跌';
+            return '中性';
+        }
+        
+        // 加载股票数据
+        async function loadStockData() {
+            const source = document.getElementById('dataSource').value;
+            const symbol = document.getElementById('stockCode').value.toUpperCase();
+            const period = document.getElementById('timeRange').value;
+            
+            if (!symbol) {
+                alert('请输入股票代码');
+                return;
+            }
+            
+            document.getElementById('loading').style.display = 'block';
+            
+            try {
+                let stockData;
+                
+                if (source === 'yfinance') {
+                    stockData = await fetchYFinanceData(symbol, period);
+                } else if (source === 'akshare') {
+                    stockData = await fetchAkShareData(symbol, period);
+                } else {
+                    // 模拟数据
+                    stockData = generateStockData(symbol, 150, 66, period, 'simulated');
+                }
+                
+                currentData = stockData.data;
+                const indicators = calculateIndicators(stockData.data);
+                
+                updateChart(stockData.data, indicators, period);
+                updateDataPanel(stockData, indicators);
+                
+                document.getElementById('apiStatus').className = 'api-status status-success';
+                document.getElementById('apiStatus').innerHTML = '✅ 数据加载成功';
+                
+            } catch (error) {
+                console.error('加载数据失败:', error);
+                document.getElementById('apiStatus').className = 'api-status status-error';
+                document.getElementById('apiStatus').innerHTML = '❌❌ 数据加载失败: ' + error.message;
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+        
+        // 更新图表
+        function updateChart(data, indicators, period) {
+            const dates = data.map(d => d.date);
+            const kLineData = data.map(d => [d.open, d.close, d.low, d.high]);
+            const volumes = data.map((d, i) => [i, d.volume, d.close > d.open ? 1 : -1]);
+            
+            const dojiData = indicators.dojiSignals.map((signal, index) => 
+                signal !== null ? [index, signal] : null
+            ).filter(item => item !== null);
+            
+            const option = {
+                xAxis: [{ data: dates }, { data: dates, gridIndex: 1 }],
+                series: [
+                    { data: kLineData },
+                    { data: indicators.ma5 },
+                    { data: indicators.ma10 },
+                    { data: indicators.ma20 },
+                    { data: dojiData },
+                    { data: indicators.bollinger.upper },
+                    { data: indicators.bollinger.middle },
+                    { data: indicators.bollinger.lower },
+                    { data: volumes }
+                ]
+            };
+            
+            chart.setOption(option);
+        }
+        
+        // 更新数据面板
+        function updateDataPanel(stockData, indicators) {
+            const current = stockData.current;
+            const change = current.close - current.open;
+            const changePercent = ((change / current.open) * 100).toFixed(2);
+            
+            document.getElementById('symbol').textContent = stockData.symbol;
+            document.getElementById('currentPrice').textContent = current.close.toFixed(2);
+            document.getElementById('changePercent').textContent = `${change >= 0 ? '+' : ''}${changePercent}%`;
+            document.getElementById('changePercent').className = change >= 0 ? 'positive' : 'negative';
+            document.getElementById('openPrice').textContent = current.open.toFixed(2);
+            document.getElementById('highPrice').textContent = current.high.toFixed(2);
+            document.getElementById('lowPrice').textContent = current.low.toFixed(2);
+            document.getElementById('volume').textContent = current.volume.toLocaleString();
+            
+            const lastIndex = indicators.ma5.length - 1;
+            document.getElementById('ma5').textContent = indicators.ma5[lastIndex] || '-';
+            document.getElementById('ma10').textContent = indicators.ma10[lastIndex] || '-';
+            document.getElementById('ma20').textContent = indicators.ma20[lastIndex] || '-';
+            document.getElementById('rsi').textContent = indicators.rsi[lastIndex] || '-';
+            
+            const dojiSignal = indicators.dojiSignals[lastIndex] !== null ? '检测到Doji' : '无';
+            document.getElementById('doji').textContent = dojiSignal;
+            document.getElementById('doji').className = dojiSignal === '检测到Doji' ? 'neutral' : '';
+            
+            document.getElementById('atr').textContent = indicators.atr[lastIndex] || '-';
+            document.getElementById('mtm').textContent = indicators.mtm[lastIndex] || '-';
+            
+            const validMTM = indicators.mtm.filter(val => val !== null);
+            const mtmSignal = getMTMSignal(validMTM);
+            document.getElementById('mtmSignal').textContent = mtmSignal;
+            document.getElementById('mtmSignal').className = 
+                mtmSignal.includes('看涨') ? 'positive' : 
+                mtmSignal.includes('看跌') ? 'negative' : 'neutral';
+            
+            const sourceNames = {
+                'yfinance': 'yfinance API',
+                'akshare': 'AkShare API',
+                'simulated': '模拟数据'
+            };
+            
+            document.getElementById('dataSourceInfo').textContent = sourceNames[stockData.source];
+            document.getElementById('dataPoints').textContent = stockData.data.length;
+            
+            const avgVolume = stockData.data.reduce((sum, d) => sum + d.volume, 0) / stockData.data.length;
+            document.getElementById('avgVolume').textContent = Math.round(avgVolume).toLocaleString();
+            
+            const closes = stockData.data.map(d => d.close);
+            const returns = closes.slice(1).map((close, i) => (close - closes[i]) / closes[i]);
+            const volatility = Math.sqrt(returns.reduce((sum, ret) => sum + ret * ret, 0) / returns.length) * 100;
+            document.getElementById('volatility').textContent = volatility.toFixed(2) + '%';
+            
+            document.getElementById('updateTime').textContent = new Date().toLocaleString();
+        }
+        
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initChart();
+            loadStockData();
+            
+            document.getElementById('stockCode').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') loadStockData();
+            });
+            
+            document.getElementById('timeRange').addEventListener('change', loadStockData);
+            document.getElementById('dataSource').addEventListener('change', loadStockData);
+            document.getElementById('indicator').addEventListener('change', loadStockData);
+        });
+    </script>
+</body>
+</html>
